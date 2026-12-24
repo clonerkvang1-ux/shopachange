@@ -659,8 +659,8 @@
       <!-- Login Form -->
       <form id="form-login" class="hidden p-6 space-y-3.5">
         <div>
-          <label for="login-username" class="block text-xs font-semibold text-slate-600 mb-1">Email</label>
-          <input id="login-username" type="email" required autocomplete="email" placeholder="Nhập email đã đăng ký" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500" />
+          <label for="login-username" class="block text-xs font-semibold text-slate-600 mb-1">Email hoặc tên đăng nhập</label>
+          <input id="login-username" type="text" required autocomplete="username" placeholder="Nhập email hoặc tên đăng nhập" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500" />
         </div>
         <div>
           <label for="login-password" class="block text-xs font-semibold text-slate-600 mb-1">Mật khẩu</label>
@@ -822,6 +822,8 @@
               </div>
             </div>
 
+            <label class="block text-sm font-semibold text-slate-700" for="transfer-ref">Mã giao dịch chuyển khoản</label>
+            <input id="transfer-ref" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" maxlength="80" autocomplete="off" placeholder="Mã giao dịch trên biên nhận" />
             <div id="payment-status" role="status" aria-live="polite" class="hidden text-sm rounded-xl p-3"></div>
             <div class="flex gap-2">
               <button type="button" id="btn-confirm-transfer" class="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm transition shadow-sm">
@@ -1235,7 +1237,7 @@
           if (location.protocol !== 'https:' || !window.isSecureContext || !authClient) return authError(err, 'Đăng nhập chỉ khả dụng khi website có HTTPS và dịch vụ đăng nhập hoạt động.');
           const button = form.querySelector('button[type="submit"]'); button.disabled = true;
           try {
-            const { error } = await authClient.auth.signInWithPassword({ email: document.getElementById('login-username').value.trim(), password: document.getElementById('login-password').value });
+            const { error } = await authClient.auth.signInWithPassword({ email: (document.getElementById('login-username').value.trim().toLowerCase() === 'admin' ? 'admin@shopachange.invalid' : document.getElementById('login-username').value.trim()), password: document.getElementById('login-password').value });
             if (error) return authError(err, 'Đăng nhập thất bại. Kiểm tra email và mật khẩu.');
             form.reset(); closeModal('modal-auth'); showToast('Đăng nhập thành công.', 'success');
           } catch (_) { authError(err, 'Không kết nối được dịch vụ đăng nhập.'); }
@@ -1279,11 +1281,7 @@
         document.getElementById('btn-regenerate-qr').addEventListener('click', startQrPaymentSession);
         document.getElementById('btn-change-tier').addEventListener('click', resetQrView);
 
-        document.getElementById('btn-confirm-transfer').addEventListener('click', () => {
-          const status = document.getElementById('payment-status');
-          status.className = 'text-sm rounded-xl p-3 bg-amber-50 text-amber-800';
-          status.textContent = 'Chưa có hệ thống xác nhận chuyển khoản hoặc cộng số dư.';
-        });
+        document.getElementById('btn-confirm-transfer').addEventListener('click', submitTopup);
 
         // Main service buttons
         document.querySelectorAll('.service-action-btn').forEach((btn) => {
@@ -1340,6 +1338,7 @@
           const user = session?.user;
           state.currentUser = user ? { uid: user.id, username: String(user.user_metadata?.display_name || user.email || 'Tài khoản'), email: user.email, balance: 0 } : null;
           updateAuthAndBalanceUI();
+          setTimeout(() => { refreshTopups(); refreshAdmin(); }, 0);
         }
         if (authClient && location.protocol === 'https:' && window.isSecureContext) {
           authClient.auth.onAuthStateChange((_event, session) => applySession(session));
@@ -1349,6 +1348,112 @@
           window.lucide.createIcons();
         }
       }
+
+
+      let topupRows = [];
+      let topupPoll = null;
+      let isAdmin = false;
+
+      async function refreshTopups() {
+        if (!state.currentUser) { topupRows = []; return; }
+        const userId = state.currentUser.uid;
+        const { data, error } = await authClient.from('topup_requests').select('id,user_id,amount,transfer_ref,status,created_at').eq('user_id', userId).order('created_at', { ascending: false });
+        if (error || !state.currentUser || state.currentUser.uid !== userId) return;
+        topupRows = data || [];
+        state.currentUser.balance = topupRows.filter(r => r.status === 'approved').reduce((sum, r) => sum + r.amount, 0);
+        state.history = topupRows.map(r => ({code: r.transfer_ref, type:'topup', title:'Nạp QR', amount:r.amount, status:({pending:'Chờ xác nhận',approved:'Đã duyệt',rejected:'Từ chối'})[r.status], time:new Date(r.created_at).toLocaleString('vi-VN')}));
+        updateAuthAndBalanceUI();
+      }
+
+      async function submitTopup() {
+        const status = document.getElementById('payment-status');
+        const button = document.getElementById('btn-confirm-transfer');
+        const ref = document.getElementById('transfer-ref').value.trim().toUpperCase();
+        status.className = 'text-sm rounded-xl p-3 bg-amber-50 text-amber-800';
+        if (!/^[A-Z0-9_-]{5,80}$/.test(ref)) { status.textContent = 'Nhập mã giao dịch từ biên nhận (5–80 ký tự, chữ và số).'; return; }
+        if (!state.currentUser) { status.textContent = 'Vui lòng đăng nhập.'; return; }
+        const userId = state.currentUser.uid;
+        button.disabled = true;
+        status.textContent = 'Đang gửi yêu cầu…';
+        try {
+          let { data, error } = await authClient.from('topup_requests').insert({amount:state.selectedTopupAmount, transfer_ref:ref}).select('id,status').single();
+          if (error && error.code === '23505') {
+            const existing = await authClient.from('topup_requests').select('id,status').eq('transfer_ref',ref).eq('user_id',userId).eq('amount',state.selectedTopupAmount).maybeSingle();
+            data = existing.data; error = existing.error || (!data ? error : null);
+          }
+          if (error || !data) { status.textContent = 'Không gửi được yêu cầu. Kiểm tra mã giao dịch và thử lại.'; return; }
+          await refreshTopups();
+          const start = Date.now();
+          let finished = false;
+          const check = async () => {
+            if (!state.currentUser || state.currentUser.uid !== userId) { finished = true; clearInterval(topupPoll); topupPoll = null; return; }
+            const result = await authClient.from('topup_requests').select('status').eq('id',data.id).maybeSingle();
+            if (result.error || !result.data) { finished = true; status.textContent = 'Không kết nối được. Yêu cầu đã lưu, vui lòng kiểm tra lịch sử sau.'; clearInterval(topupPoll); topupPoll = null; button.disabled = false; return; }
+            if (result.data.status !== 'pending') {
+              finished = true; clearInterval(topupPoll); topupPoll = null; await refreshTopups();
+              status.textContent = result.data.status === 'approved' ? 'Đã được admin duyệt.' : 'Yêu cầu đã bị từ chối.'; button.disabled = false; return;
+            }
+            const remaining = Math.max(0, 180 - Math.floor((Date.now()-start)/1000));
+            status.textContent = remaining ? `Đang chờ admin xác nhận (${remaining}s)…` : 'Hệ thống chưa xác nhận được lượt chuyển khoản của bạn';
+            if (!remaining) { finished = true; clearInterval(topupPoll); topupPoll = null; button.disabled = false; }
+          };
+          if (topupPoll) clearInterval(topupPoll);
+          await check();
+          if (!finished) topupPoll = setInterval(check, 3000);
+        } catch (_) { status.textContent = 'Không kết nối được. Vui lòng kiểm tra lại lịch sử trước khi gửi lại.'; }
+        finally { if (!topupPoll) button.disabled = false; }
+      }
+
+      async function refreshAdmin() {
+        const button = document.getElementById('manual-admin-open');
+        if (!state.currentUser) { isAdmin = false; button.classList.add('hidden'); return; }
+        const { data, error } = await authClient.auth.getUser();
+        isAdmin = !error && data?.user?.app_metadata?.role === 'topup_admin';
+        if (isAdmin) {
+          const session = await authClient.auth.getSession();
+          if (session.data?.session?.user?.app_metadata?.role !== 'topup_admin') {
+            const refreshed = await authClient.auth.refreshSession();
+            if (refreshed.error) { isAdmin = false; }
+          }
+        }
+        button.classList.toggle('hidden', !isAdmin);
+      }
+
+      async function renderAdmin() {
+        const list = document.getElementById('manual-admin-list');
+        list.textContent = 'Đang tải…';
+        if (!isAdmin || !state.currentUser) { list.textContent = 'Không có quyền truy cập.'; return; }
+        const {data, error} = await authClient.from('topup_requests').select('id,amount,transfer_ref,status,created_at,user_id').eq('status','pending').order('created_at',{ascending:true});
+        list.replaceChildren();
+        if (error) { list.textContent = 'Không tải được yêu cầu.'; return; }
+        if (!data.length) { list.textContent = 'Chưa có yêu cầu chờ duyệt.'; return; }
+        data.forEach(row => {
+          const card = document.createElement('div'); card.className = 'border border-slate-200 rounded-xl p-4 space-y-3';
+          const line = document.createElement('p'); line.className = 'text-sm text-slate-700 break-all';
+          line.textContent = `${formatVND(row.amount)} · Mã giao dịch: ${row.transfer_ref} · ${new Date(row.created_at).toLocaleString('vi-VN')} · ${row.user_id}`;
+          card.appendChild(line);
+          const controls = document.createElement('div'); controls.className = 'flex gap-2';
+          for (const [label, value, cls] of [['Duyệt','approved','bg-emerald-600'],['Từ chối','rejected','bg-slate-600']]) {
+            const action = document.createElement('button'); action.type = 'button'; action.className = `${cls} text-white rounded-lg px-4 py-2 text-sm font-bold`; action.textContent = label;
+            action.addEventListener('click', async () => {
+              if (value === 'approved' && !window.confirm(`Xác nhận đã đối chiếu khoản ${formatVND(row.amount)} với mã ${row.transfer_ref} trong lịch sử chuyển tiền?`)) return;
+              action.disabled = true;
+              const { data: changed, error: err } = await authClient.from('topup_requests').update({status:value, reviewed_by:state.currentUser.uid, reviewed_at:new Date().toISOString()}).eq('id',row.id).eq('status','pending').select('id');
+              if (err || !changed?.length) { alert('Không cập nhật được yêu cầu. Hãy tải lại.'); action.disabled = false; return; }
+              await renderAdmin();
+            });
+            controls.appendChild(action);
+          }
+          card.appendChild(controls); list.appendChild(card);
+        });
+      }
+      document.addEventListener('DOMContentLoaded', () => {
+        const button = document.createElement('button'); button.id = 'manual-admin-open'; button.type = 'button'; button.className = 'hidden fixed bottom-5 left-5 z-40 px-4 py-3 rounded-xl bg-slate-900 text-white font-bold shadow-lg'; button.textContent = 'Quản lý nạp tiền';
+        button.addEventListener('click', () => { openModal('manual-admin-modal'); renderAdmin(); }); document.body.appendChild(button);
+        const modal = document.createElement('div'); modal.id = 'manual-admin-modal'; modal.className = 'hidden fixed inset-0 z-50 bg-slate-900/60 p-4 overflow-y-auto';
+        modal.innerHTML = '<div class="max-w-2xl mx-auto my-12 bg-white rounded-2xl shadow-xl p-6"><div class="flex items-center justify-between gap-4 mb-5"><h2 class="text-xl font-bold">Yêu cầu nạp tiền</h2><button type="button" id="manual-admin-close" class="rounded-lg border px-3 py-2">Đóng</button></div><div id="manual-admin-list" class="space-y-3 text-sm"></div></div>';
+        document.body.appendChild(modal); document.getElementById('manual-admin-close').addEventListener('click', () => closeModal('manual-admin-modal'));
+      });
 
       window.addEventListener('DOMContentLoaded', init);
     })();

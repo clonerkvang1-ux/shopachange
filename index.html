@@ -1224,9 +1224,9 @@
           if (password !== document.getElementById('reg-confirm').value) return authError(err, 'Mật khẩu xác nhận không khớp.');
           const button = form.querySelector('button[type="submit"]'); button.disabled = true;
           try {
-            const { error } = await authClient.auth.signUp({ email, password, options: { data: { display_name: username }, emailRedirectTo: 'https://shopachangein4.id.vn/' } });
+            const { data, error } = await authClient.auth.signUp({ email, password, options: { data: { display_name: username } } });
             if (error) return authError(err, 'Không thể đăng ký. Vui lòng kiểm tra thông tin hoặc thử lại sau.');
-            form.reset(); showToast('Hãy kiểm tra email để xác nhận tài khoản, rồi đăng nhập.', 'success'); setAuthTab('login');
+            form.reset(); if (data.session) { closeModal('modal-auth'); showToast('Đăng ký thành công.', 'success'); } else { showToast('Đăng ký thành công. Hãy đăng nhập.', 'success'); setAuthTab('login'); }
           } catch (_) { authError(err, 'Không kết nối được dịch vụ đăng nhập.'); }
           finally { button.disabled = false; }
         });
@@ -1237,7 +1237,7 @@
           const button = form.querySelector('button[type="submit"]'); button.disabled = true;
           try {
             const { error } = await authClient.auth.signInWithPassword({ email: document.getElementById('login-username').value.trim(), password: document.getElementById('login-password').value });
-            if (error) return authError(err, 'Đăng nhập thất bại. Kiểm tra email, mật khẩu và xác nhận email.');
+            if (error) return authError(err, 'Đăng nhập thất bại. Kiểm tra email và mật khẩu.');
             form.reset(); closeModal('modal-auth'); showToast('Đăng nhập thành công.', 'success');
           } catch (_) { authError(err, 'Không kết nối được dịch vụ đăng nhập.'); }
           finally { button.disabled = false; }

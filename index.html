@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>shopAchange — Shop Dịch Vụ Tài Khoản Liên Quân</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.8/dist/umd/supabase.min.js"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script>
     tailwind.config = {
@@ -651,15 +652,15 @@
         </div>
         <div id="reg-error" class="hidden text-xs font-medium text-rose-600 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2"></div>
         <button type="submit" class="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-md shadow-blue-600/20 transition">
-          Đăng ký & vào shop ngay
+          Đăng ký
         </button>
       </form>
 
       <!-- Login Form -->
       <form id="form-login" class="hidden p-6 space-y-3.5">
         <div>
-          <label for="login-username" class="block text-xs font-semibold text-slate-600 mb-1">Tên đăng nhập</label>
-          <input id="login-username" type="text" required placeholder="Nhập tên đăng nhập đã tạo" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500" />
+          <label for="login-username" class="block text-xs font-semibold text-slate-600 mb-1">Email</label>
+          <input id="login-username" type="email" required autocomplete="email" placeholder="Nhập email đã đăng ký" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500" />
         </div>
         <div>
           <label for="login-password" class="block text-xs font-semibold text-slate-600 mb-1">Mật khẩu</label>
@@ -865,8 +866,7 @@
 
   <script>
     (function () {
-      const STORAGE_USERS = 'arenashield_users_v1';
-      const STORAGE_SESSION = 'arenashield_session_v1';
+      const authClient = window.supabase?.createClient('https://xkepcunpqbvamyqrapcn.supabase.co', 'sb_publishable_fZDbwY1JhgyraMMUYfmMpQ_UluOkzCD');
       const STORAGE_HISTORY = 'arenashield_history_v1';
 
       const state = {
@@ -1128,6 +1128,7 @@
       }
 
       function openTopupModal(presetAmount, autoGenerate) {
+        showToast('Chức năng nạp tiền chưa kết nối và hiện tạm ngưng.', 'warning'); return;
         if (!state.currentUser) {
           setAuthTab('login');
           openModal('modal-auth');
@@ -1210,81 +1211,41 @@
         document.getElementById('tab-register').addEventListener('click', () => setAuthTab('register'));
         document.getElementById('tab-login').addEventListener('click', () => setAuthTab('login'));
 
-        // Register Submit
-        document.getElementById('form-register').addEventListener('submit', (e) => {
+        // Supabase email and password authentication
+        function authError(el, text) { el.textContent = text; el.classList.remove('hidden'); }
+        document.getElementById('form-register').addEventListener('submit', async (e) => {
           e.preventDefault();
+          const form = e.currentTarget, err = document.getElementById('reg-error');
+          err.classList.add('hidden');
+          if (location.protocol !== 'https:' || !window.isSecureContext || !authClient) return authError(err, 'Đăng ký chỉ khả dụng khi website có HTTPS và dịch vụ đăng nhập hoạt động.');
           const username = document.getElementById('reg-username').value.trim();
           const email = document.getElementById('reg-email').value.trim();
-          const pw = document.getElementById('reg-password').value;
-          const confirm = document.getElementById('reg-confirm').value;
-          const errEl = document.getElementById('reg-error');
-
-          if (username.length <= 8) {
-            errEl.textContent = 'Tên đăng nhập bắt buộc phải nhiều hơn 8 ký tự (từ 9 ký tự trở lên).';
-            errEl.classList.remove('hidden');
-            return;
-          }
-          if (pw.length <= 8) {
-            errEl.textContent = 'Mật khẩu bắt buộc phải nhiều hơn 8 ký tự (từ 9 ký tự trở lên).';
-            errEl.classList.remove('hidden');
-            return;
-          }
-          if (pw !== confirm) {
-            errEl.textContent = 'Mật khẩu xác nhận không khớp.';
-            errEl.classList.remove('hidden');
-            return;
-          }
-          if (state.users.some((u) => u.username.toLowerCase() === username.toLowerCase())) {
-            errEl.textContent = 'Tên đăng nhập này đã tồn tại.';
-            errEl.classList.remove('hidden');
-            return;
-          }
-
-          const newUser = {
-            uid: '#LQ' + Math.floor(10000 + Math.random() * 89999),
-            username,
-            email,
-            password: pw,
-            balance: 0
-          };
-          state.users.push(newUser);
-          state.currentUser = newUser;
-          safeSet(STORAGE_USERS, state.users);
-          safeSet(STORAGE_SESSION, newUser.username);
-          updateAuthAndBalanceUI();
-          closeModal('modal-auth');
-          e.target.reset();
-          showToast(`Tạo tài khoản thành công! Chào mừng ${username}.`, 'success');
+          const password = document.getElementById('reg-password').value;
+          if (password !== document.getElementById('reg-confirm').value) return authError(err, 'Mật khẩu xác nhận không khớp.');
+          const button = form.querySelector('button[type="submit"]'); button.disabled = true;
+          try {
+            const { error } = await authClient.auth.signUp({ email, password, options: { data: { display_name: username }, emailRedirectTo: 'https://shopachangein4.id.vn/' } });
+            if (error) return authError(err, 'Không thể đăng ký. Vui lòng kiểm tra thông tin hoặc thử lại sau.');
+            form.reset(); showToast('Hãy kiểm tra email để xác nhận tài khoản, rồi đăng nhập.', 'success'); setAuthTab('login');
+          } catch (_) { authError(err, 'Không kết nối được dịch vụ đăng nhập.'); }
+          finally { button.disabled = false; }
         });
-
-        // Login Submit
-        document.getElementById('form-login').addEventListener('submit', (e) => {
+        document.getElementById('form-login').addEventListener('submit', async (e) => {
           e.preventDefault();
-          const username = document.getElementById('login-username').value.trim();
-          const pw = document.getElementById('login-password').value;
-          const errEl = document.getElementById('login-error');
-
-          const found = state.users.find((u) => u.username.toLowerCase() === username.toLowerCase() && u.password === pw);
-          if (!found) {
-            errEl.textContent = 'Sai tên đăng nhập hoặc mật khẩu. Hãy tạo tài khoản nếu bạn chưa có.';
-            errEl.classList.remove('hidden');
-            return;
-          }
-          state.currentUser = found;
-          safeSet(STORAGE_SESSION, found.username);
-          updateAuthAndBalanceUI();
-          closeModal('modal-auth');
-          e.target.reset();
-          showToast(`Đăng nhập thành công (${found.username}).`, 'success');
+          const form = e.currentTarget, err = document.getElementById('login-error'); err.classList.add('hidden');
+          if (location.protocol !== 'https:' || !window.isSecureContext || !authClient) return authError(err, 'Đăng nhập chỉ khả dụng khi website có HTTPS và dịch vụ đăng nhập hoạt động.');
+          const button = form.querySelector('button[type="submit"]'); button.disabled = true;
+          try {
+            const { error } = await authClient.auth.signInWithPassword({ email: document.getElementById('login-username').value.trim(), password: document.getElementById('login-password').value });
+            if (error) return authError(err, 'Đăng nhập thất bại. Kiểm tra email, mật khẩu và xác nhận email.');
+            form.reset(); closeModal('modal-auth'); showToast('Đăng nhập thành công.', 'success');
+          } catch (_) { authError(err, 'Không kết nối được dịch vụ đăng nhập.'); }
+          finally { button.disabled = false; }
         });
-
-        // Logout & Profile
-        const doLogout = () => {
-          state.currentUser = null;
-          safeSet(STORAGE_SESSION, null);
-          updateAuthAndBalanceUI();
-          closeModal('modal-profile');
-          showToast('Đã đăng xuất tài khoản.', 'info');
+        const doLogout = async () => {
+          const { error } = await authClient.auth.signOut();
+          if (error) return showToast('Đăng xuất chưa thành công.', 'error');
+          closeModal('modal-profile'); showToast('Đã đăng xuất tài khoản.', 'info');
         };
         document.getElementById('btn-logout').addEventListener('click', doLogout);
         document.getElementById('prof-logout-btn').addEventListener('click', doLogout);
@@ -1386,14 +1347,17 @@
 
       // Initialize
       function init() {
-        state.users = safeGet(STORAGE_USERS, []);
-        state.history = safeGet(STORAGE_HISTORY, []);
-        const savedUsername = safeGet(STORAGE_SESSION, null);
-        if (savedUsername) {
-          state.currentUser = state.users.find((u) => u.username === savedUsername) || null;
+        state.history = [];
+        bindEvents();
+        function applySession(session) {
+          const user = session?.user;
+          state.currentUser = user ? { uid: user.id, username: String(user.user_metadata?.display_name || user.email || 'Tài khoản'), email: user.email, balance: 0 } : null;
+          updateAuthAndBalanceUI();
+        }
+        if (authClient && location.protocol === 'https:' && window.isSecureContext) {
+          authClient.auth.onAuthStateChange((_event, session) => applySession(session));
         }
         updateAuthAndBalanceUI();
-        bindEvents();
         if (window.lucide && window.lucide.createIcons) {
           window.lucide.createIcons();
         }

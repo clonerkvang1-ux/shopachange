@@ -822,8 +822,6 @@
               </div>
             </div>
 
-            <label class="block text-sm font-semibold text-slate-700" for="transfer-ref">Mã giao dịch chuyển khoản</label>
-            <input id="transfer-ref" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm" maxlength="80" autocomplete="off" placeholder="Mã giao dịch trên biên nhận" />
             <div id="payment-status" role="status" aria-live="polite" class="hidden text-sm rounded-xl p-3"></div>
             <div class="flex gap-2">
               <button type="button" id="btn-confirm-transfer" class="flex-1 py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm transition shadow-sm">
@@ -1155,6 +1153,7 @@
           return;
         }
         resetPaymentStatus();
+        state.activeTxCode = null;
         const amount = state.selectedTopupAmount;
         const image = document.createElement('img');
         image.src = qrImages[amount];
@@ -1368,9 +1367,8 @@
       async function submitTopup() {
         const status = document.getElementById('payment-status');
         const button = document.getElementById('btn-confirm-transfer');
-        const ref = document.getElementById('transfer-ref').value.trim().toUpperCase();
+        const ref = state.activeTxCode || (state.activeTxCode = crypto.randomUUID().replaceAll('-', '').toUpperCase());
         status.className = 'text-sm rounded-xl p-3 bg-amber-50 text-amber-800';
-        if (!/^[A-Z0-9_-]{5,80}$/.test(ref)) { status.textContent = 'Nhập mã giao dịch từ biên nhận (5–80 ký tự, chữ và số).'; return; }
         if (!state.currentUser) { status.textContent = 'Vui lòng đăng nhập.'; return; }
         const userId = state.currentUser.uid;
         button.disabled = true;
@@ -1430,13 +1428,13 @@
         data.forEach(row => {
           const card = document.createElement('div'); card.className = 'border border-slate-200 rounded-xl p-4 space-y-3';
           const line = document.createElement('p'); line.className = 'text-sm text-slate-700 break-all';
-          line.textContent = `${formatVND(row.amount)} · Mã giao dịch: ${row.transfer_ref} · ${new Date(row.created_at).toLocaleString('vi-VN')} · ${row.user_id}`;
+          line.textContent = `${formatVND(row.amount)} · Mã yêu cầu: ${row.transfer_ref} · ${new Date(row.created_at).toLocaleString('vi-VN')} · ${row.user_id}`;
           card.appendChild(line);
           const controls = document.createElement('div'); controls.className = 'flex gap-2';
           for (const [label, value, cls] of [['Duyệt','approved','bg-emerald-600'],['Từ chối','rejected','bg-slate-600']]) {
             const action = document.createElement('button'); action.type = 'button'; action.className = `${cls} text-white rounded-lg px-4 py-2 text-sm font-bold`; action.textContent = label;
             action.addEventListener('click', async () => {
-              if (value === 'approved' && !window.confirm(`Xác nhận đã đối chiếu khoản ${formatVND(row.amount)} với mã ${row.transfer_ref} trong lịch sử chuyển tiền?`)) return;
+              if (value === 'approved' && !window.confirm(`Xác nhận đã đối chiếu khoản ${formatVND(row.amount)} và thời gian nhận tiền với khách hàng?`)) return;
               action.disabled = true;
               const { data: changed, error: err } = await authClient.from('topup_requests').update({status:value, reviewed_by:state.currentUser.uid, reviewed_at:new Date().toISOString()}).eq('id',row.id).eq('status','pending').select('id');
               if (err || !changed?.length) { alert('Không cập nhật được yêu cầu. Hãy tải lại.'); action.disabled = false; return; }

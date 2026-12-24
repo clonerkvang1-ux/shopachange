@@ -1128,7 +1128,6 @@
       }
 
       function openTopupModal(presetAmount, autoGenerate) {
-        showToast('Chức năng nạp tiền chưa kết nối và hiện tạm ngưng.', 'warning'); return;
         if (!state.currentUser) {
           setAuthTab('login');
           openModal('modal-auth');
@@ -1281,21 +1280,9 @@
         document.getElementById('btn-change-tier').addEventListener('click', resetQrView);
 
         document.getElementById('btn-confirm-transfer').addEventListener('click', () => {
-          const button = document.getElementById('btn-confirm-transfer');
           const status = document.getElementById('payment-status');
-          button.disabled = true;
-          button.classList.add('opacity-60', 'cursor-wait');
-          status.className = 'text-sm rounded-xl p-3 bg-blue-50 text-blue-700';
-          status.innerHTML = '<span class="inline-block w-4 h-4 mr-2 align-middle rounded-full border-2 border-blue-200 border-t-blue-600 animate-spin" aria-hidden="true"></span>Đang chờ xác nhận chuyển khoản…';
-          // FILL: kết nối máy chủ xác nhận giao dịch tại đây.
-          state.qrTimerId = setTimeout(() => {
-            state.qrTimerId = null;
-            status.className = 'text-sm rounded-xl p-3 bg-rose-50 text-rose-700';
-            status.textContent = 'Chưa nhận được xác nhận chuyển khoản. Xác nhận thanh toán chưa được kết nối; số dư chưa tự cập nhật.';
-            addHistoryRecord('topup', `Nạp QR gói ${state.selectedTopupLabel}`, state.selectedTopupAmount, 'Nạp thất bại');
-            button.disabled = false;
-            button.classList.remove('opacity-60', 'cursor-wait');
-          }, 60000);
+          status.className = 'text-sm rounded-xl p-3 bg-amber-50 text-amber-800';
+          status.textContent = 'Chưa có hệ thống xác nhận chuyển khoản hoặc cộng số dư.';
         });
 
         // Main service buttons
